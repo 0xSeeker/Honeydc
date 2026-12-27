@@ -6,3 +6,7 @@ line-length = 120
 [lint]
 select = ["E4", "E7", "E9", "F", "B"]
 ignore = ["E401", "E731", "E741"]   # style: several imports per line, lambdas, the name "l"
+
+[lint.per-file-ignores]   # for ci/security.sh: made-up passwords, XML the tests wrote themselves
+"tests/*" = ["S106", "S107", "S311", "S314"]
+"ci/fuzz.py" = ["S311"]   # repeatable random input

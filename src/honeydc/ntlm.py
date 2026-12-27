@@ -104,7 +104,8 @@ class Sealer:
     def __init__(self, session_key, flags):
         self.key_exch = bool(flags & KEY_EXCH)
         n = 16 if flags & 0x20000000 else 7 if flags & 0x80000000 else 5
-        k = lambda src, text: hashlib.md5(src + text + b"\x00").digest()
+        # codeql[py/weak-sensitive-data-hashing] - NTLM is defined with MD5 (MS-NLMP 3.4.5)
+        k = lambda src, text: hashlib.md5(src + text + b"\x00").digest()  # noqa: S324 - the protocol asks for MD5
         c2s, s2c = b"session key to client-to-server ", b"session key to server-to-client "
         self.sign_out = k(session_key, s2c + b"signing key magic constant")
         self.sign_in = k(session_key, c2s + b"signing key magic constant")

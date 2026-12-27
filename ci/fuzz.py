@@ -14,8 +14,16 @@ import threading
 import time
 
 TCP, UDP, TLS = (53, 80, 88, 389, 464, 636, 3268, 3269, 3389, 5985, 9389), (53, 88, 389, 464), (636, 3269)
-tls = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
-tls.check_hostname, tls.verify_mode = False, ssl.CERT_NONE
+
+
+def client_tls():
+    ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+    ctx.minimum_version = ssl.TLSVersion.TLSv1_2
+    ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
+    return ctx
+
+
+tls = client_tls()
 
 
 def der(tag, *items):

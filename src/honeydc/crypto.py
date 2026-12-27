@@ -80,8 +80,9 @@ def _cbc(key, iv, data, decrypt=False):
 
 
 def _ecb(key, block, decrypt=False):
-    c = Cipher(algorithms.AES(key), modes.ECB())  # single blocks inside CTS
+    c = Cipher(algorithms.AES(key), modes.ECB())  # noqa: S305 - single blocks inside CTS
     op = c.decryptor() if decrypt else c.encryptor()
+    # codeql[py/weak-cryptographic-algorithm] - one block at a time, a step of AES-CTS for Kerberos (RFC 3962)
     return op.update(block) + op.finalize()
 
 
@@ -182,7 +183,7 @@ def krb_decrypt(etype, key, usage, data):
 
 def hmac_md5_checksum(key, usage, data):
     """RFC 4757 section 4."""
-    return hmac_md5(hmac_md5(key, b"signaturekey\x00"), hashlib.md5(struct.pack("<I", usage) + data).digest())
+    return hmac_md5(hmac_md5(key, b"signaturekey\x00"), hashlib.md5(struct.pack("<I", usage) + data).digest())  # noqa: S324 - the protocol asks for MD5
 
 
 def krb_checksum(key, usage, data):

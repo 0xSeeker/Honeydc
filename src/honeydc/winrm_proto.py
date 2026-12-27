@@ -89,7 +89,7 @@ def parse(body):
     if "<!" in text:                                                     # no DTD, so no entity tricks
         raise ValueError("DTD in a SOAP message")
     try:
-        return ET.fromstring(text)
+        return ET.fromstring(text)  # noqa: S314 - DTDs are refused above
     except (ET.ParseError, RecursionError) as e:
         raise ValueError("not XML: %s" % e) from e
 

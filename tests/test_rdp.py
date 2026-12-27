@@ -37,6 +37,7 @@ class RDP(unittest.TestCase):
         s, answer = self.negotiate(wanted)
         self.assertEqual(answer[11], 2)
         ctx = ssl.SSLContext(ssl.PROTOCOL_TLS_CLIENT)
+        ctx.minimum_version = ssl.TLSVersion.TLSv1_2
         ctx.check_hostname, ctx.verify_mode = False, ssl.CERT_NONE
         t = ctx.wrap_socket(s, server_hostname="x")
         self.addCleanup(t.close)
