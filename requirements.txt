@@ -1,0 +1,2 @@
+# What the decoy needs to run, and what the image installs. pyproject.toml holds the accepted range.
+cryptography==51.0.1

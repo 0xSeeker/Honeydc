@@ -1,0 +1,36 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Optional: Portainer, to see and manage the containers from a browser.
+#   docker compose -f docker-compose.portainer.yml up -d
+# It is a project of its own: stopping HoneyDC from Portainer does not stop Portainer.
+#
+# Whoever is logged in here controls Docker, and so the whole machine. It therefore only listens on 127.0.0.1 and has
+# its own network, which the decoy cannot reach. Do not publish it on another address.
+name: honeydc-portainer
+
+services:
+  portainer:
+    container_name: honeydc-portainer
+    image: portainer/portainer-ce:2.45.6
+    restart: always
+    command: ["--http-disabled", "--tunnel-addr=127.0.0.1"]     # https only; no Edge agents
+    networks: [portainer]
+    ports:
+      - "127.0.0.1:${HDC_PORTAINER_PORT:-64300}:9443"
+    volumes:
+      - /var/run/docker.sock:/var/run/docker.sock
+      - data:/data
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 512m
+    pids_limit: 256
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+networks:
+  portainer:
+
+volumes:
+  data:

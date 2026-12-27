@@ -1,0 +1,185 @@
+Makes Samba look like Windows Server 2022 on the network, and logs connections and RPC calls for HoneyDC.
+Applies to Samba, so this file is under Samba's licence: GPL-3.0-or-later.
+
+--- a/auth/ntlmssp/ntlmssp_util.c
++++ b/auth/ntlmssp/ntlmssp_util.c
+@@ -215,9 +215,8 @@
+ 	 * }
+ 	 */
+ 	static const uint8_t version_buffer[8] = {
+-		NTLMSSP_WINDOWS_MAJOR_VERSION_6,
+-		NTLMSSP_WINDOWS_MINOR_VERSION_1,
+-		0x00, 0x00, /* product build */
++		0x0A, 0x00,
++		0x7C, 0x4F, /* product build 20348 */
+ 		0x00, 0x00, 0x00, /* reserved */
+ 		NTLMSSP_REVISION_W2K3
+ 	};
+--- a/source3/include/smb.h
++++ b/source3/include/smb.h
+@@ -436,8 +436,8 @@
+  *
+  */
+  
+-#define SAMBA_MAJOR_NBT_ANNOUNCE_VERSION 0x06
+-#define SAMBA_MINOR_NBT_ANNOUNCE_VERSION 0x01
++#define SAMBA_MAJOR_NBT_ANNOUNCE_VERSION 0x0A
++#define SAMBA_MINOR_NBT_ANNOUNCE_VERSION 0x00
+ 
+ /* Browser Election Values */
+ #define BROWSER_ELECTION_VERSION	0x010f
+--- a/source3/registry/reg_backend_current_version.c
++++ b/source3/registry/reg_backend_current_version.c
+@@ -58,10 +58,13 @@
+ 
+ 	regval_ctr_addvalue_sz(values, "SystemRoot", sysroot_string);
+ 
+-	fstr_sprintf(sysversion, "%d.%d", SAMBA_MAJOR_NBT_ANNOUNCE_VERSION,
+-		     SAMBA_MINOR_NBT_ANNOUNCE_VERSION);
++	fstr_sprintf(sysversion, "6.3");
+ 
+ 	regval_ctr_addvalue_sz(values, "CurrentVersion", sysversion);
++	regval_ctr_addvalue_sz(values, "CurrentBuild", "20348");
++	regval_ctr_addvalue_sz(values, "CurrentBuildNumber", "20348");
++	regval_ctr_addvalue_sz(values, "ProductName", "Windows Server 2022 Standard");
++	regval_ctr_addvalue_sz(values, "InstallationType", "Server");
+ 
+ 	return regval_ctr_numvals(values);
+ }
+--- a/source3/param/loadparm.c
++++ b/source3/param/loadparm.c
+@@ -1713,8 +1713,7 @@
+ 	if (i < 0)
+ 		return false;
+ 
+-	comment = talloc_asprintf(talloc_tos(), "IPC Service (%s)",
+-				  Globals.server_string);
++	comment = talloc_strdup(talloc_tos(), "Remote IPC");
+ 	if (comment == NULL) {
+ 		return false;
+ 	}
+--- a/source3/smbd/smb2_negprot.c
++++ b/source3/smbd/smb2_negprot.c
+@@ -1050,6 +1050,19 @@
+ 	}
+ #endif
+ 
++	/* a real server shows a random GUID here, not its name */
++	{
++		struct GUID guid;
++		struct GUID_ndr_buf buf = { .buf = {0}, };
++		const char *s = lp_parm_const_string(
++			GLOBAL_SECTION_SNUM, "honeydc", "server guid", NULL);
++
++		if (s != NULL && NT_STATUS_IS_OK(GUID_from_string(s, &guid))) {
++			GUID_to_ndr_buf(&guid, &buf);
++			memcpy(blob_out.data, buf.buf, 16);
++		}
++	}
++
+ 	memcpy(&blob_out.data[16], blob.data, blob.length);
+ 
+ 	data_blob_free(&blob);
+@@ -1194,16 +1207,8 @@
+ 	}
+ 
+ 	if (!choice_set) {
+-		bool ok;
+-
+ 		DBG_NOTICE("No protocol supported !\n");
+-		reply_smb1_outbuf(req, 1, 0);
+-		SSVAL(req->outbuf, smb_vwv0, NO_PROTOCOL_CHOSEN);
+-
+-		ok = smb1_srv_send(xconn, (char *)req->outbuf, false, 0, false);
+-		if (!ok) {
+-			DBG_NOTICE("smb1_srv_send failed\n");
+-		}
++		/* Windows without SMB1 closes the connection without an answer */
+ 		exit_server_cleanly("no protocol supported\n");
+ 	}
+ 
+--- a/source3/smbd/smb2_process.c
++++ b/source3/smbd/smb2_process.c
+@@ -1368,6 +1368,10 @@
+ 		return NT_STATUS_NETWORK_ACCESS_DENIED;
+ 	}
+ 
++	DEBUGC(DBGC_AUTH_AUDIT_JSON, 3, ("HDC-SMB %s|%s\n",
++		tsocket_address_string(remote_address, talloc_tos()),
++		tsocket_address_string(local_address, talloc_tos())));
++
+ 	DEBUG(10, ("Connection allowed from %s to %s\n",
+ 		   tsocket_address_string(remote_address, talloc_tos()),
+ 		   tsocket_address_string(local_address, talloc_tos())));
+--- a/librpc/rpc/dcesrv_core.c
++++ b/librpc/rpc/dcesrv_core.c
+@@ -2156,6 +2156,13 @@
+ 		}
+ 	}
+ 
++	/* every RPC call, from the AD DC and from the rpcd_* workers (which ignore the class level) */
++	DEBUG(0, ("HDC-RPC %s|%s|%s|%u\n",
++		tsocket_address_string(call->conn->remote_address, call),
++		dcesrv_call_account_name(call),
++		call->context->iface->name,
++		(unsigned)call->pkt.u.request.opnum));
++
+ 	/* call the dispatch function */
+ 	status = call->context->iface->dispatch(call, call, call->r);
+ 
+--- a/source4/rpc_server/drsuapi/dcesrv_drsuapi.c
++++ b/source4/rpc_server/drsuapi/dcesrv_drsuapi.c
+@@ -479,7 +479,22 @@
+ 		case 1: {
+ 			switch(r->in.req->req1.format_offered){
+ 			case DRSUAPI_DS_NAME_FORMAT_NT4_ACCOUNT_NAME_SANS_DOMAIN_EX:
+-			case DRSUAPI_DS_NAME_FORMAT_NT4_ACCOUNT_NAME_SANS_DOMAIN:
++			case DRSUAPI_DS_NAME_FORMAT_NT4_ACCOUNT_NAME_SANS_DOMAIN: {
++				struct drsuapi_DsNameRequest1 *q = &r->in.req->req1;
++				uint32_t i;
++
++				/* Windows knows an account without its domain, too */
++				for (i = 0; i < q->count; i++) {
++					if (q->names[i].str != NULL && strchr(q->names[i].str, '\\') == NULL) {
++						q->names[i].str = talloc_asprintf(mem_ctx, "%s\\%s",
++							lpcfg_workgroup(dce_call->conn->dce_ctx->lp_ctx),
++							q->names[i].str);
++						W_ERROR_HAVE_NO_MEMORY(q->names[i].str);
++					}
++				}
++				q->format_offered = DRSUAPI_DS_NAME_FORMAT_NT4_ACCOUNT;
++				return dcesrv_drsuapi_CrackNamesByNameFormat(b_state->sam_ctx, mem_ctx, q, &r->out.ctr->ctr1);
++			}
+ 			case DRSUAPI_DS_NAME_FORMAT_STRING_SID_NAME:
+ 			case DRSUAPI_DS_NAME_FORMAT_ALT_SECURITY_IDENTITIES_NAME:
+ 			case DRSUAPI_DS_NAME_FORMAT_MAP_SCHEMA_GUID:
+--- a/source4/rpc_server/drsuapi/getncchanges.c
++++ b/source4/rpc_server/drsuapi/getncchanges.c
+@@ -2885,6 +2885,13 @@
+ 	werr = dsdb_schema_pfm_from_drsuapi_pfm(&req10->mapping_ctr, true,
+ 						mem_ctx, &pfm_remote, NULL);
+ 
++	if (!W_ERROR_IS_OK(werr) && req10->mapping_ctr.num_mappings > 0) {
++		/* HoneyDC: impacket and other tools send a prefixMap without the trailing
++		   schemaInfo entry; decode it as a plain prefixMap so their attids resolve */
++		werr = dsdb_schema_pfm_from_drsuapi_pfm(&req10->mapping_ctr, false,
++						mem_ctx, &pfm_remote, NULL);
++	}
++
+ 	/* We were supplied a partial attribute set, without the prefix map! */
+ 	if (!full && !W_ERROR_IS_OK(werr)) {
+ 		if (req10->mapping_ctr.num_mappings == 0) {
+--- a/third_party/heimdal/lib/krb5/rd_req.c
++++ b/third_party/heimdal/lib/krb5/rd_req.c
+@@ -372,7 +372,10 @@
+ 					   &p2,
+ 					   t->ticket.cname,
+ 					   t->ticket.crealm);
+-	res = krb5_principal_compare (context, p1, p2);
++	/* like Windows: the case of the realm does not matter */
++	res = krb5_principal_compare_any_realm (context, p1, p2) &&
++	    strcasecmp (krb5_principal_get_realm (context, p1),
++			krb5_principal_get_realm (context, p2)) == 0;
+ 	krb5_free_principal (context, p1);
+ 	krb5_free_principal (context, p2);
+ 	if (!res) {

@@ -1,0 +1,20 @@
+version: 2
+updates:
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: docker          # the decoy's Python base image
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: docker          # Samba's Debian and the gateway's Alpine
+    directories: [/samba, /gateway]
+    schedule: {interval: weekly}
+  - package-ecosystem: docker-compose  # Elasticsearch, Logstash, Kibana, Portainer
+    directory: /
+    schedule: {interval: weekly}
+  - package-ecosystem: docker          # the CI attacker toolbox
+    directory: /ci/attacker
+    schedule: {interval: monthly}
+  - package-ecosystem: pip
+    directory: /
+    schedule: {interval: weekly}

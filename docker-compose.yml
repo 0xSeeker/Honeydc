@@ -1,0 +1,245 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# HoneyDC on its own, laid out like T-Pot: decoy -> JSON log -> Logstash -> Elasticsearch -> Kibana.
+#   cp .env.example .env            set HDC_PUBLIC_IP
+#   docker compose up -d            everything (about 4 GB of memory)
+#   docker compose up -d honeydc samba    the fake server alone (about 600 MB); events are in data/honeydc/log/honeydc.json
+# An intruder sees one machine with one address. Behind it: gateway (the address), honeydc and samba (the services).
+name: honeydc
+
+x-logging: &logging
+  driver: json-file
+  options: {max-size: "10m", max-file: "3"}
+
+services:
+  # Creates the data folders with the right owner, and the file that tells Samba which company to play; then exits
+  init:
+    container_name: honeydc-init
+    build: .
+    image: honeydc:local
+    user: "0:0"
+    network_mode: none
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER]
+    security_opt: ["no-new-privileges:true"]
+    environment: &identity                     # empty means random, then the same for ever
+      HDC_DATA_DIR: /data/honeydc
+      HDC_DOMAIN: ${HDC_DOMAIN:-}
+      HDC_HOSTNAME: ${HDC_HOSTNAME:-}
+    command:
+      - sh
+      - -c
+      - |
+        set -e
+        mkdir -p /data/honeydc/log /data/elk/data /data/elk/log /data/elk/logstash /data/samba/log /data/samba/world /data/share /data/agentsnare/log
+        python3 -m honeydc.samba_export /data/samba/world/world.json
+        for d in /data/honeydc /data/honeydc/log /data/honeydc/state.json /data/elk /data/elk/data /data/elk/log /data/elk/logstash /data/agentsnare; do
+          [ "$$(stat -c %u "$$d")" = 2000 ] || chown -R 2000:2000 "$$d"
+        done
+        chmod 750 /data/honeydc /data/elk
+        chmod 700 /data/samba/world
+    volumes:
+      - ${HDC_DATA:-./data}:/data
+    logging: *logging
+
+  # The one address an intruder sees. HoneyDC and Samba live inside its network, and it blocks every connection that
+  # starts from there. The only container with the right to change that is this one, which runs nothing else.
+  gateway:
+    container_name: honeydc-gateway
+    build: gateway
+    image: honeydc-gateway:local
+    restart: always
+    environment:
+      HDC_WEBHOOK: ${HDC_WEBHOOK:-}
+    networks: [decoy]
+    ports:
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:53:53/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:53:53/udp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:80:80/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:88:88/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:88:88/udp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:135:135/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:139:139/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:389:389/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:389:389/udp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:445:445/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:464:464/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:464:464/udp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:636:636/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:3268:3268/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:3269:3269/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:3389:3389/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:5985:5985/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:9389:9389/tcp"
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:49664-49670:49664-49670/tcp"
+    sysctls:
+      net.ipv4.ip_unprivileged_port_start: "0"  # HoneyDC opens port 53 and the like without root
+      net.ipv4.ip_default_ttl: "128"            # as Windows does; Linux says 64
+      net.ipv4.tcp_timestamps: "0"
+    init: true
+    read_only: true
+    cap_drop: [ALL]
+    cap_add: [NET_ADMIN]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 32m
+    pids_limit: 16
+    healthcheck:
+      test: ["CMD", "nft", "list", "chain", "inet", "honeydc", "out"]
+      interval: 30s
+      start_period: 30s
+      start_interval: 1s
+    logging: *logging
+
+  # Directory, Kerberos, DNS, Remote Desktop, WinRM, web; names the attacks and writes the log for both halves
+  honeydc:
+    container_name: honeydc
+    build: .
+    image: honeydc:local
+    restart: always
+    network_mode: service:gateway
+    depends_on:
+      init: {condition: service_completed_successfully}
+      gateway: {condition: service_healthy, restart: true}
+    environment:                               # empty means the built-in default
+      <<: *identity
+      HDC_PUBLIC_IP: ${HDC_PUBLIC_IP:-}
+      HDC_SENSOR: ${HDC_SENSOR:-}
+      HDC_WEBHOOK: ${HDC_WEBHOOK:-}
+      HDC_WEBHOOK_MIN: ${HDC_WEBHOOK_MIN:-}
+      HDC_MAX_CONNECTIONS: ${HDC_MAX_CONNECTIONS:-}
+      HDC_MAX_PER_SOURCE: ${HDC_MAX_PER_SOURCE:-}
+      HDC_IDLE_TIMEOUT: ${HDC_IDLE_TIMEOUT:-}
+      HDC_LOG_MAX_MB: ${HDC_LOG_MAX_MB:-}
+      HDC_LOG_BACKUPS: ${HDC_LOG_BACKUPS:-}
+      HDC_SAMBA_LOG: /data/samba/log/samba.log
+    volumes:
+      - ${HDC_DATA:-./data}/honeydc:/data/honeydc
+      - ${HDC_DATA:-./data}/samba/log:/data/samba/log:ro
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+    logging: *logging
+
+  # File shares (SYSVOL, NETLOGON, your own files) and RPC. Everything it changes is in memory and gone with a restart,
+  # which also happens once a day. It needs root and a few rights to switch between accounts, so it gets no way out.
+  samba:
+    container_name: honeydc-samba
+    build: samba
+    image: honeydc-samba:local
+    restart: always
+    network_mode: service:gateway
+    depends_on:
+      init: {condition: service_completed_successfully}
+      gateway: {condition: service_healthy, restart: true}
+    environment:
+      HDC_RESET_HOURS: ${HDC_RESET_HOURS:-24}
+    volumes:
+      - ${HDC_DATA:-./data}/samba/world:/world:ro
+      - ${HDC_DATA:-./data}/samba/log:/log
+      - ${HDC_DATA:-./data}/share:/share:ro
+    init: true
+    read_only: true
+    tmpfs: [/tmp, /run, /etc/samba, /var/lib/samba, /var/cache/samba, /var/log/samba, /srv/c]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, KILL, SETGID, SETUID]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1g
+    pids_limit: 256
+    logging: *logging
+
+  # Neither Elasticsearch nor Kibana asks for a password: Elasticsearch is not published at all, Kibana only on
+  # 127.0.0.1, and the decoy sits on another network.
+  elasticsearch:
+    container_name: honeydc-elasticsearch
+    image: ghcr.io/telekom-security/elasticsearch:24.04.1
+    restart: always
+    depends_on:
+      init: {condition: service_completed_successfully}
+    command:
+      - sh
+      - -c
+      - >-
+        [ "$$(arch)" != aarch64 ] || export _JAVA_OPTIONS=-XX:UseSVE=0;
+        exec /usr/share/elasticsearch/bin/elasticsearch -Ecluster.name=honeydc -Enode.name=honeydc
+        -Ehttp.cors.enabled=false -Eingest.geoip.downloader.enabled=false
+    environment:
+      ES_JAVA_OPTS: -Xms${HDC_ES_HEAP:-1g} -Xmx${HDC_ES_HEAP:-1g}
+      ES_TMPDIR: /tmp
+      bootstrap.memory_lock: "true"
+    cap_add: [IPC_LOCK]
+    ulimits:
+      memlock: {soft: -1, hard: -1}
+      nofile: {soft: 65536, hard: 65536}
+    mem_limit: ${HDC_ES_MEMORY:-3g}
+    networks: [elk]
+    volumes:
+      - ${HDC_DATA:-./data}/elk:/data/elk
+    healthcheck:
+      test: ["CMD-SHELL", "curl -sf 'http://127.0.0.1:9200/_cluster/health?wait_for_status=yellow&timeout=4s'"]
+      interval: 10s
+      timeout: 6s
+      retries: 30
+    logging: *logging
+
+  logstash:
+    container_name: honeydc-logstash
+    image: ghcr.io/telekom-security/logstash:24.04.1
+    restart: always
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+      setup: {condition: service_started}
+    command: [bash, /elk/logstash.sh]          # not the image's own start script, which downloads lists for T-Pot
+    environment:
+      LS_JAVA_OPTS: -Xms${HDC_LOGSTASH_HEAP:-512m} -Xmx${HDC_LOGSTASH_HEAP:-512m}
+    networks: [elk]
+    volumes:
+      - ./elk:/elk:ro
+      - ${HDC_DATA:-./data}/honeydc/log:/data/honeydc/log:ro
+      - ${HDC_DATA:-./data}/elk/logstash:/data/elk/logstash
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1500m
+    logging: *logging
+
+  kibana:
+    container_name: honeydc-kibana
+    image: ghcr.io/telekom-security/kibana:24.04.1
+    restart: always
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+    command:
+      - /usr/share/kibana/bin/kibana
+      - --server.rewriteBasePath=true
+      - --server.publicBaseUrl=http://127.0.0.1:${HDC_KIBANA_PORT:-64296}/kibana
+      - --telemetry.allowChangingOptInStatus=false
+    networks: [elk]
+    ports:
+      - "127.0.0.1:${HDC_KIBANA_PORT:-64296}:5601"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 1500m
+    logging: *logging
+
+  # Index settings, retention and the dashboard, then exits
+  setup:
+    container_name: honeydc-setup
+    image: ghcr.io/telekom-security/elasticsearch:24.04.1
+    depends_on:
+      elasticsearch: {condition: service_healthy}
+      kibana: {condition: service_started}
+    command: [bash, /elk/setup.sh]
+    environment:
+      RETENTION_DAYS: ${HDC_RETENTION_DAYS:-30}
+    networks: [elk]
+    volumes:
+      - ./elk:/elk:ro
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    logging: *logging
+
+networks:
+  decoy:
+  elk:

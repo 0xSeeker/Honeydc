@@ -1,0 +1,7 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+[extend]
+useDefault = true
+
+[[allowlists]]
+description = "schemaIDGUID of ms-DS-Key-Credential-Link, published by Microsoft in [MS-ADA2]"
+regexes = ['''5b47d60f-6090-40b2-9f37-2a4de88f3063''']

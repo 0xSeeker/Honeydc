@@ -1,0 +1,45 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Optional: adds AgentSnare's web tripwire for AI agents (port 8530) to the fake domain controller, on the same address and
+# under the same name. AgentSnare stays a project of its own, with its own folder; nothing of it is copied here.
+# tools/join_agentsnare.sh sets everything up. By hand: AgentSnare's folder next to this one (or HDC_AGENTSNARE_DIR),
+# HDC_PUBLIC_IP, HDC_DOMAIN and HDC_HOSTNAME in .env, then
+#   docker compose -f docker-compose.yml -f docker-compose.agentsnare.yml up -d --build
+services:
+  gateway:
+    ports:
+      - "${HDC_BIND_IP:-${HDC_PUBLIC_IP:-0.0.0.0}}:8530:8530/tcp"
+
+  agentsnare:
+    container_name: honeydc-agentsnare
+    build: ${HDC_AGENTSNARE_DIR:-../AgentSnare}/docker/agentsnare
+    image: honeydc-agentsnare:local
+    restart: always
+    network_mode: service:gateway
+    depends_on:
+      init: {condition: service_completed_successfully}
+      gateway: {condition: service_healthy, restart: true}
+    environment:
+      AK_PUBLIC_HOST: ${HDC_PUBLIC_IP:?set HDC_PUBLIC_IP in .env}:8530
+      AK_ORG_DNS: ${HDC_DOMAIN:?set HDC_DOMAIN in .env}
+      AK_ORG_HOSTNAME: ${HDC_HOSTNAME:?set HDC_HOSTNAME in .env}
+      AK_WEBHOOK: ${HDC_WEBHOOK:-}
+      AK_WEBHOOK_MIN: ${HDC_WEBHOOK_MIN:-high}
+      AK_SENSOR: ${HDC_SENSOR:-}
+      AK_PORTS: http:8530
+      AK_DATA_DIR: /data/agentsnare
+      AK_LOG_FILE: /data/agentsnare/log/agentsnare.json
+    volumes:
+      - ${HDC_DATA:-./data}/agentsnare:/data/agentsnare
+    read_only: true
+    tmpfs: [/tmp]
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 256m
+    pids_limit: 128
+    logging:
+      driver: json-file
+      options: {max-size: "10m", max-file: "3"}
+
+  logstash:
+    volumes:
+      - ${HDC_DATA:-./data}/agentsnare/log:/data/agentsnare/log:ro

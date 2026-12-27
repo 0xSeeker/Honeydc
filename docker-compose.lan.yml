@@ -1,0 +1,25 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+# Optional: gives the fake domain controller its own address on your network, like a separate machine. No port of this
+# machine is used, so HoneyDC can run next to T-Pot or a real web server. In .env:
+#   HDC_PUBLIC_IP=192.168.1.50          a free address, outside the range that your DHCP hands out
+#   HDC_LAN_SUBNET=192.168.1.0/24       your network
+#   HDC_LAN_GATEWAY=192.168.1.1         your router
+#   HDC_LAN_PARENT=eth0                 this machine's network card
+#   COMPOSE_FILE=docker-compose.yml:docker-compose.lan.yml
+# This machine itself cannot reach that address (a limit of macvlan); test from another one.
+services:
+  gateway:
+    ports: !reset []
+    mac_address: ${HDC_LAN_MAC:-00:15:5d:3a:7c:01}      # of a Microsoft virtual machine (Hyper-V); change it if you run two
+    networks:
+      decoy: {ipv4_address: "${HDC_PUBLIC_IP:?set HDC_PUBLIC_IP in .env}"}
+
+networks:
+  decoy:
+    driver: ${HDC_LAN_DRIVER:-macvlan}                  # ipvlan where several MAC addresses are not allowed (Wi-Fi, some clouds)
+    driver_opts:
+      parent: ${HDC_LAN_PARENT:?set HDC_LAN_PARENT in .env}
+    ipam:
+      config:
+        - subnet: ${HDC_LAN_SUBNET:?set HDC_LAN_SUBNET in .env}
+          gateway: ${HDC_LAN_GATEWAY:?set HDC_LAN_GATEWAY in .env}

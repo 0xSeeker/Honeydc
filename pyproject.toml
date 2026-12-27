@@ -1,0 +1,27 @@
+# SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
+[build-system]
+requires = ["setuptools>=77"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "honeydc"
+description = "Decoy Windows domain controller: leaks tracked fake credentials and reports who takes them"
+readme = "README.md"
+requires-python = ">=3.11"
+license = "LicenseRef-PolyForm-Noncommercial-1.0.0"
+license-files = ["LICENSE.md", "NOTICE.md"]
+dependencies = ["cryptography>=42"]
+dynamic = ["version"]
+
+[project.scripts]
+honeydc = "honeydc.__main__:main"
+
+[tool.setuptools]
+package-dir = {"" = "src"}
+packages = ["honeydc"]
+
+[tool.setuptools.package-data]
+honeydc = ["schema.txt", "nbfs.txt"]
+
+[tool.setuptools.dynamic]
+version = {attr = "honeydc.__version__"}
