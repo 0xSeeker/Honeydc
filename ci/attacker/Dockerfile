@@ -1,6 +1,6 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
 # Attacker toolbox for CI: the clients an intruder would point at the decoy.
-FROM ubuntu:24.04
+FROM ubuntu:26.04
 # NetExec main at a fixed commit: the v1.5.1 tag depends on a certipy-ad version pip cannot install
 ARG NETEXEC_REF=b78e4a5c0913b4649e1d1c779fbdeffc92b2fd48
 ENV DEBIAN_FRONTEND=noninteractive PIPX_HOME=/opt/pipx PIPX_BIN_DIR=/usr/local/bin
