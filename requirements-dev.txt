@@ -1,6 +1,6 @@
 # Test-only dependencies: real clients used by tests/.
 -r requirements.txt
 dnspython>=2.6
-impacket>=0.12
+impacket>=0.13.1
 ldap3>=2.9
 pypsrp==0.9.1
