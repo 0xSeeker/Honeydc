@@ -185,7 +185,7 @@ services:
 
   logstash:
     container_name: honeydc-logstash
-    image: ghcr.io/telekom-security/logstash:24.04.1
+    image: ghcr.io/telekom-security/logstash:24.04.2
     restart: always
     depends_on:
       elasticsearch: {condition: service_healthy}
