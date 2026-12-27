@@ -153,7 +153,7 @@ services:
   # 127.0.0.1, and the decoy sits on another network.
   elasticsearch:
     container_name: honeydc-elasticsearch
-    image: ghcr.io/telekom-security/elasticsearch:24.04.1
+    image: ghcr.io/telekom-security/elasticsearch:24.04.2
     restart: always
     depends_on:
       init: {condition: service_completed_successfully}
@@ -225,7 +225,7 @@ services:
   # Index settings, retention and the dashboard, then exits
   setup:
     container_name: honeydc-setup
-    image: ghcr.io/telekom-security/elasticsearch:24.04.1
+    image: ghcr.io/telekom-security/elasticsearch:24.04.2
     depends_on:
       elasticsearch: {condition: service_healthy}
       kibana: {condition: service_started}
