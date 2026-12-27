@@ -1,5 +1,5 @@
 # SPDX-License-Identifier: PolyForm-Noncommercial-1.0.0
-FROM python:3.13-alpine
+FROM python:3.15-alpine
 COPY requirements.txt /tmp/requirements.txt
 # apk upgrade: take the base image's pending security fixes at build time (Trivy gates on fixable HIGH/CRITICAL).
 # pip is removed afterwards: the decoy never installs anything.
