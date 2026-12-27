@@ -21,7 +21,7 @@ jobs:
       - name: The tag matches the version in the code
         run: grep -qF "__version__ = \"${GITHUB_REF_NAME#v}\"" src/honeydc/__init__.py
       - uses: docker/setup-qemu-action@v3
-      - uses: docker/setup-buildx-action@v3
+      - uses: docker/setup-buildx-action@v4
       - name: Log in to ghcr.io
         env:
           TOKEN: ${{ github.token }}
