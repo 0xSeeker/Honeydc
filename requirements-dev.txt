@@ -2,5 +2,5 @@
 -r requirements.txt
 dnspython>=2.6
 impacket>=0.12
-ldap3>=2.9
+ldap3>=2.9.1
 pypsrp==0.9.1
