@@ -17,7 +17,7 @@ jobs:
       contents: read
       packages: write
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: The tag matches the version in the code
         run: grep -qF "__version__ = \"${GITHUB_REF_NAME#v}\"" src/honeydc/__init__.py
       - uses: docker/setup-qemu-action@v3

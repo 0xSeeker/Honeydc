@@ -19,7 +19,7 @@ jobs:
     name: lint + repository rules
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: ShellCheck, actionlint, hadolint, Ruff
         run: ci/lint.sh
       - name: Licence headers, no private files, generated files up to date
@@ -37,7 +37,7 @@ jobs:
     name: secret scan (gitleaks)
     runs-on: ubuntu-24.04
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
         with:
           fetch-depth: 0          # whole history, not just the last commit
       - run: docker run --rm -v "$PWD:/repo:ro" zricethezav/gitleaks:v8.30.1 git /repo --no-banner --redact -v
@@ -53,7 +53,7 @@ jobs:
         include:
           - {os: ubuntu-24.04-arm, python: "3.13"}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/setup-python@v6
         with:
           python-version: ${{ matrix.python }}
@@ -79,7 +79,7 @@ jobs:
           - {arch: amd64, os: ubuntu-24.04}
           - {arch: arm64, os: ubuntu-24.04-arm}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - id: week                    # compile again every week, for Debian's security fixes
         run: echo "week=$(date +%G-%V)" >> "$GITHUB_OUTPUT"
       - id: cache
@@ -109,7 +109,7 @@ jobs:
           - {arch: amd64, os: ubuntu-24.04}
           - {arch: arm64, os: ubuntu-24.04-arm}
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: samba-${{ matrix.arch }}
@@ -129,7 +129,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [lint, unit, samba]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: samba-amd64
@@ -148,7 +148,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [lint, unit, samba]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - uses: actions/download-artifact@v8
         with:
           name: samba-amd64
@@ -164,7 +164,7 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [lint, unit]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - run: docker build -t honeydc:local .
       - name: Setup code required, manages a container, out of the decoy's reach
         run: ci/portainer.sh
@@ -174,6 +174,6 @@ jobs:
     runs-on: ubuntu-24.04
     needs: [lint, unit]
     steps:
-      - uses: actions/checkout@v6
+      - uses: actions/checkout@v7
       - name: One name, one address, both answer
         run: ci/join.sh "$(hostname -I | awk '{print $1}')"
